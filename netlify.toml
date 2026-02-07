@@ -1,0 +1,18 @@
+# Netlify config for Marcus Aurelius (static site)
+[build]
+  publish = "."
+  # No build command needed if marcus-model.json is committed.
+  # To build the model on deploy, uncomment:
+  # command = "node build-model.js"
+
+# Ensure JSON and HTML are served with correct types
+[[headers]]
+  for = "/*.json"
+  [headers.values]
+    Content-Type = "application/json"
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"

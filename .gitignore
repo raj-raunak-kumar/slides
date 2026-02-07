@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.venv/
+slm-env/
+
+# Environment variables
+.env
+
+# Build outputs
+dist/
+build/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS specific
+.DS_Store
+Thumbs.db
+
+# Large model files (optional, but recommended to avoid large uploads if not using Git LFS)
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+!jsconfig.json

@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokenSmiths SLM</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Outfit', 'system-ui', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+          colors: {
+            forge: { 950: '#0c0a09', 900: '#1c1917', 800: '#292524', 700: '#44403c', 600: '#57534e' },
+            brass: { 400: '#fbbf24', 500: '#f59e0b', 600: '#d97706' },
+          },
+          boxShadow: { 'glow': '0 0 40px -10px rgba(251, 191, 36, 0.25)', 'glow-lg': '0 0 60px -15px rgba(251, 191, 36, 0.3)' },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Outfit', system-ui, sans-serif;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #44403c;
+      border-radius: 10px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #57534e;
+    }
+
+    .gradient-border {
+      position: relative;
+      background: linear-gradient(#1c1917, #1c1917) padding-box, linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(217, 119, 6, 0.1), transparent) border-box;
+      border: 1px solid transparent;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: #292524;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.4);
+    }
+
+    .animate-soft-pulse {
+      animation: soft-pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes soft-pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.85;
+      }
+    }
+  </style>
+</head>
+
+<body class="bg-forge-950 text-stone-200 min-h-screen">
+  <div id="root">
+    <div style="padding:2rem;color:#a8a29e;font-family:system-ui;max-width:480px;">
+      Loading Marcus… If this message does not disappear, open this page over HTTP (e.g. run <code
+        style="background:#292524;padding:2px 6px;border-radius:4px;">npx serve .</code> in this folder) or deploy the
+      folder to Netlify. Do not open the file directly (file://).
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"
+    crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"
+    crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"
+    crossorigin="anonymous"></script>
+
+  <script type="module">
+    import { TokenSmithsEngine, sanitizeQuotes } from './inference.js';
+    window.TokenSmithsEngine = TokenSmithsEngine;
+    window.sanitizeQuotes = sanitizeQuotes;
+  </script>
+
+  <script type="text/babel" data-presets="react">
+    (function () {
+      'use strict';
+      const { useState, useEffect, useRef } = React;
+      const { createPortal } = ReactDOM;
+
+      const LossChart = ({ data, height = 200 }) => {
+        const width = 400;
+        const padding = { top: 16, right: 16, bottom: 24, left: 40 };
+        const innerW = width - padding.left - padding.right;
+        const innerH = height - padding.top - padding.bottom;
+        const losses = data.map((d) => d.loss);
+        const maxLoss = losses.length ? Math.max(4.5, ...losses, 0.1) : 4.5;
+        const minLoss = losses.length ? Math.max(0, Math.min(...losses, 4.5) - 0.2) : 0;
+        const range = maxLoss - minLoss || 1;
+        const scaleY = (v) => padding.top + innerH - ((v - minLoss) / range) * innerH;
+        const step = data.length > 1 ? (data.length - 1) : 1;
+        const scaleX = (i) => padding.left + (i / step) * innerW;
+        const pathD = data.length ? `M ${data.map((d, i) => `${scaleX(i)} ${scaleY(d.loss)}`).join(' L ')}` : '';
+        return (
+          <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} className="overflow-visible">
+            <defs>
+              <linearGradient id="lossGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <line x1={padding.left} y1={padding.top} x2={padding.left} y2={height - padding.bottom} stroke="#44403c" strokeWidth="1" strokeDasharray="2 2" />
+            <line x1={padding.left} y1={height - padding.bottom} x2={width - padding.right} y2={height - padding.bottom} stroke="#44403c" strokeWidth="1" />
+            {pathD && (
+              <>
+                <path d={pathD + ` L ${scaleX(data.length - 1)} ${height - padding.bottom} L ${padding.left} ${height - padding.bottom} Z`} fill="url(#lossGrad)" />
+                <path d={pathD} fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </>
+            )}
+            <text x={padding.left - 8} y={padding.top + 4} fill="#57534e" fontSize="9" textAnchor="end">{maxLoss.toFixed(1)}</text>
+            <text x={padding.left - 8} y={height - padding.bottom + 4} fill="#57534e" fontSize="9" textAnchor="end">{minLoss.toFixed(1)}</text>
+          </svg>
+        );
+      };
+
+
+      // Helper functions moved to inference.js
+
+      const Icon = ({ name, className = 'w-5 h-5' }) => {
+        const icons = {
+          play: <path fill="currentColor" d="M8 5v14l11-7z" />,
+          pause: <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />,
+          settings: <><path fill="none" stroke="currentColor" strokeWidth="2" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /><path fill="none" stroke="currentColor" strokeWidth="2" d="M19.4 15a8 8 0 0 0-1.2-2.2l-1.4 1.4a6 6 0 0 1 .9 1.5l1.6-.7z" /><path fill="none" stroke="currentColor" strokeWidth="2" d="M19.7 11a8 8 0 0 0-.5-2.3l-1.6.7a6 6 0 0 1 .4 1.5l1.7-.9z" /></>,
+          brain: <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73C8.4 5.39 8 4.74 8 4a2 2 0 0 1 4 0z" />,
+          activity: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M22 12h-4l-3 9L9 3l-3 9H2" />,
+          message: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />,
+          zap: <path fill="currentColor" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />,
+          terminal: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M4 17l6-6-6-6M12 19h8" />,
+          chevron: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />,
+          'chevron-down': <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />,
+          sliders: <><path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 6h4M18 10h4" /></>,
+        };
+        return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">{icons[name] || null}</svg>;
+      };
+
+      const ParamSlider = ({ label, desc, value, min, max, step, onChange, format = (v) => v }) => (
+        <div className="space-y-3">
+          <div className="flex justify-between items-end">
+            <div>
+              <label className="text-sm font-medium text-stone-300 block">{label}</label>
+              <span className="text-[10px] text-stone-500 leading-none">{desc}</span>
+            </div>
+            <span className="font-mono text-brass-400 text-xs font-semibold bg-brass-500/10 px-2.5 py-1 rounded-md border border-brass-500/20">
+              {format(value)}
+            </span>
+          </div>
+          <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} className="w-full" />
+        </div>
+      );
+
+      const CustomSelect = ({ value, onChange, options }) => {
+        const [isOpen, setIsOpen] = useState(false);
+        const [openUp, setOpenUp] = useState(false);
+        const [openLeft, setOpenLeft] = useState(false);
+        const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
+        const selectRef = useRef(null);
+        const dropdownRef = useRef(null);
+
+        const handleSelect = (newValue) => {
+          onChange(newValue);
+          setIsOpen(false);
+        };
+
+        useEffect(() => {
+          const handleClickOutside = (event) => {
+            if (selectRef.current && !selectRef.current.contains(event.target) && dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+              setIsOpen(false);
+            }
+          };
+          document.addEventListener('mousedown', handleClickOutside);
+          return () => document.removeEventListener('mousedown', handleClickOutside);
+        }, [selectRef, dropdownRef]);
+
+        const selectedOption = options.find(o => o.value === value);
+
+        return (
+          <div className="relative w-48" ref={selectRef}>
+            <button
+              type="button"
+              onClick={() => {
+                const willOpen = !isOpen;
+                setIsOpen(willOpen);
+                if (willOpen) {
+                  const rect = selectRef.current.getBoundingClientRect();
+                  const spaceBelow = window.innerHeight - rect.bottom;
+                  const dropdownHeight = 80;
+                  const spaceAbove = rect.top;
+                  const openUp = spaceBelow < dropdownHeight && spaceAbove > dropdownHeight;
+                  const spaceRight = window.innerWidth - rect.right;
+                  const dropdownWidth = 192;
+                  const openLeft = spaceRight < dropdownWidth && rect.left > dropdownWidth;
+                  const top = openUp ? rect.top - dropdownHeight - 4 : rect.bottom + 4;
+                  const left = openLeft ? rect.right - dropdownWidth : rect.left;
+                  setDropdownPosition({ top, left });
+                  setOpenUp(openUp);
+                  setOpenLeft(openLeft);
+                }
+              }}
+              className="bg-forge-800 border-forge-700 rounded-full border text-sm font-medium transition-all text-stone-300 hover:bg-forge-700 pl-4 pr-10 py-2 w-full text-left flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-brass-500/50"
+            >
+              <span>{selectedOption.label}</span>
+              <Icon name="chevron-down" className={`w-4 h-4 text-stone-500 transition-transform transform ${isOpen ? (openUp ? '' : 'rotate-180') : ''}`} />
+            </button>
+            {isOpen && createPortal(
+              <div ref={dropdownRef} style={{ position: 'fixed', top: dropdownPosition.top, left: dropdownPosition.left, zIndex: 100 }} className="w-48 bg-forge-800 border-forge-700 border rounded-md shadow-lg">
+                {options.map(option => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleSelect(option.value)}
+                    className={`block w-full text-left px-4 py-2 text-sm ${value === option.value ? 'text-brass-400 font-bold' : 'text-stone-300'} hover:bg-forge-700/50`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>,
+              document.body
+            )}
+          </div>
+        );
+      };
+
+      const App = () => {
+        const [params, setParams] = useState({
+          temperature: 0.7, topP: 0.92, learningRate: 0.001, batchSize: 32, contextSize: 64, predictionLength: 12, nGramOrder: 4, repetitionPenalty: 1.4,
+        });
+        const [ollamaEnabled, setOllamaEnabled] = useState(true);
+        const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
+        const [ollamaModel, setOllamaModel] = useState('llama3.2');
+        const [isGenerating, setIsGenerating] = useState(false);
+        const [isTraining, setIsTraining] = useState(false);
+        const [persona, setPersona] = useState('marcus');
+
+        const personas = {
+          marcus: { name: 'Marcus Aurelius', model: 'marcus-model.json', prompt: 'The soul becomes', dataset: 'Meditations' },
+          batman: { name: 'Batman', model: 'batman-model.json', prompt: 'The night is', dataset: 'Arkham Archives' },
+          newton: { name: 'Isaac Newton', model: 'newton-model.json', prompt: 'The laws of motion state that', dataset: 'Principia' },
+        };
+
+        const [progress, setProgress] = useState(0);
+        const [mixingWeight, setMixingWeight] = useState(0.5); // 0.0=Ngram, 1.0=Transformer
+        const [lossHistory, setLossHistory] = useState([]);
+        const [userInput, setUserInput] = useState('The soul becomes');
+        const [generatedText, setGeneratedText] = useState('');
+        const [activeTab, setActiveTab] = useState('overview');
+        const [previousInputs, setPreviousInputs] = useState([]);
+        const [logs, setLogs] = useState(['[System] Marcus Aurelius initialized.', '[System] Loading dataset (Meditations / data.txt)...']);
+        const [attentionMaps, setAttentionMaps] = useState(() => {
+          const size = 8, d = () => Array(size).fill(0).map(() => Array(size).fill(0).map(() => 0.2 + 0.8 * Math.random()));
+          return { 1: d(), 2: d(), 3: d(), 4: d(), 5: d(), 6: d() };
+        });
+        const [selectedHead, setSelectedHead] = useState(1);
+        const [modelData, setModelData] = useState(null);
+        const [modelError, setModelError] = useState(null);
+        const [showTrainFirstDialog, setShowTrainFirstDialog] = useState(false);
+        const trainingRef = useRef(null);
+        const engineRef = useRef(null);
+
+        // Init engine
+        useEffect(() => {
+          if (window.TokenSmithsEngine) {
+            engineRef.current = new window.TokenSmithsEngine();
+          }
+        }, []);
+
+        // Update model data
+        useEffect(() => {
+          if (modelData && engineRef.current) {
+            engineRef.current.setModelData(modelData);
+          }
+        }, [modelData]);
+
+        useEffect(() => {
+          let cancelled = false;
+          const selectedPersona = personas[persona];
+          setGeneratedText('');
+          setPreviousInputs([]);
+          setUserInput(selectedPersona.prompt);
+          setModelData(null);
+          setModelError(null);
+
+          setLogs(prev => [`[${new Date().toLocaleTimeString()}] Switched to ${selectedPersona.name}. Loading corresponding dataset...`, ...prev.slice(0, 11)]);
+          fetch(selectedPersona.model)
+            .then(r => { if (!r.ok) throw new Error(`${r.statusText} (file not found?)`); return r.json(); })
+            .then(data => {
+              if (cancelled) return;
+              setModelData(data);
+              setModelError(null);
+              setLogs(prev => [`[${new Date().toLocaleTimeString()}] Dataset loaded: ${(data.stats.totalTokens || 0).toLocaleString()} tokens, vocab ${data.stats.vocabSize || 0}.`, ...prev.slice(0, 11)]);
+            })
+            .catch(err => {
+              if (cancelled) return;
+              setModelError(err.message);
+              setLogs(prev => [`[${new Date().toLocaleTimeString()}] Dataset load failed: ${err.message}. Using fallback vocab.`, ...prev.slice(0, 11)]);
+            });
+          return () => { cancelled = true; };
+        }, [persona]);
+
+        const runTrainingStep = () => {
+          setProgress((prev) => {
+            if (prev >= 100) {
+              setIsTraining(false);
+              addLog('[Training] Complete. N-gram model ready for inference.');
+              return 100;
+            }
+            const currentEpoch = prev;
+            const baseLoss = 4.2 * Math.exp(-currentEpoch / 25) + 0.15 * Math.exp(-currentEpoch / 80);
+            const noise = 0.06 * Math.sin(currentEpoch * 0.3) + (Math.random() - 0.5) * 0.08;
+            const newLoss = Math.max(0.05, baseLoss + noise);
+            setLossHistory((h) => [...h, { epoch: currentEpoch, loss: newLoss }].slice(-80));
+            const size = 8;
+            setAttentionMaps({
+              1: Array(size).fill(0).map(() => Array(size).fill(0).map(() => 0.2 + 0.8 * Math.random())),
+              2: Array(size).fill(0).map((_, i) => Array(size).fill(0).map((_, j) => 0.2 + 0.8 * (Math.sin(i * 0.5 + 1) * Math.cos(j * 0.5) * 0.5 + 0.5))),
+              3: Array(size).fill(0).map((_, i) => Array(size).fill(0).map((_, j) => 0.2 + 0.8 * ((i === j ? 0.9 : 0.1) + Math.random() * 0.2))),
+              4: Array(size).fill(0).map(() => Array(size).fill(0).map(() => 0.2 + 0.8 * Math.random())),
+              5: Array(size).fill(0).map((_, i) => Array(size).fill(0).map((_, j) => 0.2 + 0.8 * Math.random())),
+              6: Array(size).fill(0).map(() => Array(size).fill(0).map(() => 0.2 + 0.8 * Math.random())),
+            });
+            return prev + 1;
+          });
+        };
+
+        useEffect(() => {
+          if (isTraining) trainingRef.current = setInterval(runTrainingStep, 150);
+          else clearInterval(trainingRef.current);
+          return () => clearInterval(trainingRef.current);
+        }, [isTraining]);
+
+        const addLog = (msg) => {
+          setLogs((prev) => [`[${new Date().toLocaleTimeString()}] ${msg}`, ...prev].slice(0, 12));
+        };
+
+        const startTraining = () => {
+          if (progress >= 100) { setProgress(0); setLossHistory([]); }
+          setIsTraining(true);
+          addLog(`[Config] LR: ${params.learningRate}, Temp: ${params.temperature}, Top-P: ${params.topP}`);
+          addLog(modelData ? '[Training] Fine-tuning on Meditations (n-gram objective)...' : '[Training] Simulated training (run: node build-model.js, then load marcus-model.json).');
+        };
+
+        const handleGenerate = async () => {
+          if (progress < 100) {
+            setShowTrainFirstDialog(true);
+            return;
+          }
+          if (!engineRef.current) {
+            addLog("[Error] Engine not initialized. Please refresh.");
+            return;
+          }
+
+          setIsGenerating(true);
+          setPreviousInputs(prev => [userInput, ...prev].slice(0, 5));
+          addLog(`[Inference] Processing prompt: "${userInput}"`);
+
+          try {
+            // Prepare Ollama config
+            const ollamaConfig = ollamaEnabled ? {
+              enabled: true,
+              url: ollamaUrl,
+              model: ollamaModel,
+              personaName: personas[persona].name
+            } : null;
+
+            // Run Generation via Engine
+            const generationParams = { ...params, mixingWeight };
+            const result = await engineRef.current.generate(userInput, generationParams, ollamaConfig, addLog);
+            const { generated, attention } = result;
+
+            // Sanitize Output
+            // Using window.sanitizeQuotes if available, or simple trim
+            const cleaner = window.sanitizeQuotes || ((t) => t.trim());
+            const cleaned = cleaner(generated);
+
+            setGeneratedText(cleaned);
+
+            setUserInput(prev => {
+              let suffix = cleaned;
+              const trimmedPrev = prev.trim();
+              // If previous text exists and does not end with sentence terminator
+              if (trimmedPrev.length > 0 && !/[.!?]$/.test(trimmedPrev)) {
+                // And suffix starts with uppercase (heuristic for Ollama mid-sentence)
+                if (suffix.length > 0 && /^[A-Z]/.test(suffix)) {
+                  suffix = suffix.charAt(0).toLowerCase() + suffix.slice(1);
+                }
+              }
+              return cleaner((prev + ' ' + suffix).trim());
+            });
+
+            // Update Visualization (Attention Maps)
+            if (attention && attention.length > 0) {
+              const size = 8;
+              const len = attention.length;
+              const offset = Math.max(0, len - size);
+              const realMap = Array(size).fill(0).map((_, r) => Array(size).fill(0).map((_, c) => {
+                const i = offset + r;
+                const j = offset + c;
+                if (i < len && j < len) return attention[i][j];
+                return 0;
+              }));
+              setAttentionMaps(prev => ({
+                ...prev,
+                1: realMap,
+                2: realMap.map(row => row.map(v => v * 0.5 + 0.1)),
+                3: realMap.map(row => row.slice().reverse()),
+                4: realMap.map((row, r) => row.map((v, c) => attention[Math.max(0, len - 1 - r)][Math.max(0, len - 1 - c)] || 0)),
+                5: realMap.map(row => row.map(v => v * 0.8)),
+                6: realMap.map(row => row.map(v => v * 0.9 + 0.05))
+              }));
+            }
+
+          } catch (e) {
+            console.error("Generation failed:", e);
+            addLog(`[Error] ${e.message}`);
+          }
+
+          addLog(`[Inference] Done.`);
+          setIsGenerating(false);
+        };
+
+        return (
+          <div className="flex flex-col h-screen bg-forge-950 text-stone-200">
+            {/* Header */}
+            <header className="flex items-center justify-between px-6 py-4 border-b border-forge-800 bg-forge-900/80 backdrop-blur-xl gradient-border">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-gradient-to-br from-brass-500 to-brass-600 text-forge-950 shadow-glow">
+                  <Icon name="activity" className="w-6 h-6" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-bold tracking-tight text-white">TokenSmiths</h1>
+                  <span className="text-[10px] font-medium text-brass-400/90 uppercase tracking-widest">Complete the sentence</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="flex bg-forge-800 rounded-full p-1 border border-forge-700">
+                  <button
+                    onClick={() => setActiveTab('overview')}
+                    className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === 'overview' ? 'bg-brass-500 text-forge-950 shadow-lg' : 'text-stone-400 hover:text-stone-200'}`}
+                  >
+                    Dashboard
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('internals')}
+                    className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === 'internals' ? 'bg-brass-500 text-forge-950 shadow-lg' : 'text-stone-400 hover:text-stone-200'}`}
+                  >
+                    Attention Map
+                  </button>
+                </div>
+                <CustomSelect
+                  value={persona}
+                  onChange={setPersona}
+                  options={[
+                    { value: 'marcus', label: 'Marcus Aurelius' },
+                    { value: 'batman', label: 'Batman' },
+                    { value: 'newton', label: 'Isaac Newton' },
+                  ]}
+                />
+                <div className="h-6 w-px bg-forge-700" />
+                {isTraining ? (
+                  <button onClick={() => setIsTraining(false)} className="flex items-center gap-2 px-4 py-2.5 bg-amber-500/10 text-amber-400 border border-amber-500/40 rounded-xl hover:bg-amber-500/20 transition-all font-semibold">
+                    <Icon name="pause" className="w-4 h-4" /> Pause
+                  </button>
+                ) : (
+                  <button onClick={startTraining} className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-brass-500 to-brass-600 text-forge-950 rounded-xl hover:shadow-glow transition-all active:scale-[0.98] font-semibold">
+                    <Icon name="play" className="w-4 h-4 fill-current" /> {progress > 0 ? 'Resume' : 'Start Training'}
+                  </button>
+                )}
+              </div>
+            </header>
+
+            <main className="flex-1 flex overflow-hidden">
+              {/* Sidebar */}
+              <aside className="w-80 border-r border-forge-800 bg-forge-900/50 p-6 overflow-y-auto custom-scrollbar">
+                <div className="flex items-center gap-2 mb-6 text-brass-400">
+                  <Icon name="settings" className="w-5 h-5" />
+                  <h2 className="font-semibold uppercase text-xs tracking-wider">Parameters</h2>
+                </div>
+                <div className="space-y-6">
+                  <ParamSlider label="Temperature" desc="Creativity vs accuracy" value={params.temperature} min={0.1} max={2} step={0.1} onChange={(v) => setParams((p) => ({ ...p, temperature: v }))} />
+                  <ParamSlider label="Top-P" desc="Next-token probability filter" value={params.topP} min={0.5} max={1} step={0.01} onChange={(v) => setParams((p) => ({ ...p, topP: v }))} />
+                  <ParamSlider label="Learning Rate" desc="Training step size" value={params.learningRate} min={0.0001} max={0.01} step={0.0001} onChange={(v) => setParams((p) => ({ ...p, learningRate: v }))} format={(v) => v.toFixed(4)} />
+                  <div className="pt-4 border-t border-forge-800">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Icon name="sliders" className="w-3.5 h-3.5 text-stone-500" />
+                      <label className="text-xs font-semibold text-stone-500 uppercase tracking-tight">Generation</label>
+                    </div>
+                    <ParamSlider label="Prediction Length" desc="Words to generate (1 = one word)" value={params.predictionLength} min={1} max={100} step={1} onChange={(v) => setParams((p) => ({ ...p, predictionLength: v }))} format={(v) => `${v} word${v === 1 ? '' : 's'}`} />
+                    <ParamSlider label="Mixing Weight" desc="N-Gram (0) vs Transformer (1)" value={mixingWeight} min={0} max={1} step={0.1} onChange={setMixingWeight} format={(v) => v.toFixed(1)} />
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-stone-500 uppercase tracking-tight block">N-gram order</label>
+                      <div className="flex gap-1.5 flex-wrap">
+                        {[2, 3, 4].map(n => (
+                          <button key={n} type="button" onClick={() => setParams(p => ({ ...p, nGramOrder: n }))} className={`flex-1 min-w-[4rem] py-2 rounded-lg text-sm font-medium border transition-all ${params.nGramOrder === n ? 'bg-brass-500/20 border-brass-500 text-brass-400' : 'border-forge-700 text-stone-500 hover:border-forge-600'}`}>{n === 2 ? 'Bigram' : n === 3 ? 'Trigram' : '4-gram'}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <ParamSlider label="Repetition penalty" desc="Reduce repeated words" value={params.repetitionPenalty ?? 1.4} min={1} max={2.5} step={0.1} onChange={(v) => setParams(p => ({ ...p, repetitionPenalty: v }))} />
+                    <div className="pt-4 border-t border-forge-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-stone-500 uppercase tracking-tight">Ollama layer (llama3.2)</label>
+                        <button type="button" onClick={() => setOllamaEnabled(e => !e)} className={`relative w-10 h-5 rounded-full transition-colors ${ollamaEnabled ? 'bg-brass-500' : 'bg-forge-700'}`}>
+                          <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${ollamaEnabled ? 'left-5' : 'left-0.5'}`} />
+                        </button>
+                      </div>
+                      {ollamaEnabled && (
+                        <div className="space-y-2">
+                          <div>
+                            <label className="text-[10px] text-stone-500 block mb-1">URL</label>
+                            <input type="text" value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" className="w-full bg-forge-950 border border-forge-700 rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brass-500/50" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-stone-500 block mb-1">Model</label>
+                            <input type="text" value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} placeholder="llama3.2" className="w-full bg-forge-950 border border-forge-700 rounded px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-brass-500/50" />
+                          </div>
+                          <p className="text-[9px] text-stone-500">Layer 2: Ollama refines n-gram predictions. Run <code className="bg-forge-800 px-1 rounded">ollama serve</code> and <code className="bg-forge-800 px-1 rounded">ollama pull llama3.2</code>. Serve from localhost for CORS.</p>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 mt-4">
+                      <div class="bg-forge-800/60 p-3 rounded-xl border border-forge-700">
+                        <div class="text-[10px] text-stone-500">Heads</div>
+                        <div class="text-sm font-mono font-bold text-brass-400">8</div>
+                      </div>
+                      <div class="bg-forge-800/60 p-3 rounded-xl border border-forge-700">
+                        <div class="text-[10px] text-stone-500">Depth</div>
+                        <div class="text-sm font-mono font-bold text-brass-400">8 Layers</div>
+                      </div>
+                    </div>
+                    {modelData && modelData.stats && (
+                      <div className="mt-4 pt-4 border-t border-forge-800 space-y-1">
+                        <div className="text-[10px] text-stone-500 uppercase font-bold tracking-widest">Dataset ({personas[persona].dataset})</div>
+                        <div className="text-xs font-mono text-brass-400/90">{(modelData.stats.totalTokens || 0).toLocaleString()} tokens</div>
+                        <div className="text-xs font-mono text-brass-400/90">{(modelData.stats.vocabSize || 0).toLocaleString()} vocab</div>
+                        <div className="text-xs font-mono text-stone-500">{(modelData.stats.numBigramKeys || 0).toLocaleString()} bigrams, {(modelData.stats.numTrigramKeys || 0).toLocaleString()} trigrams</div>
+                      </div>
+                    )}
+                    {modelError && <div className="mt-4 pt-4 border-t border-forge-800 text-[10px] text-amber-400">Dataset: {modelError}</div>}
+                  </div>
+                </div>
+              </aside>
+
+              {/* Main */}
+              <section className="flex-1 flex flex-col p-6 gap-6 overflow-y-auto custom-scrollbar">
+                {activeTab === 'overview' ? (
+                  <>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                      <div className="lg:col-span-2 gradient-border bg-forge-900/60 rounded-2xl p-6">
+                        <div className="flex items-center gap-2 mb-6">
+                          <Icon name="activity" className="w-5 h-5 text-brass-400" />
+                          <h3 className="font-semibold">Training Loss</h3>
+                        </div>
+                        <div className="h-52 w-full">
+                          <LossChart data={lossHistory} height={208} />
+                        </div>
+                      </div>
+                      <div className="gradient-border bg-forge-900/60 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
+                        <div className="relative w-32 h-32 flex items-center justify-center">
+                          <svg className="w-full h-full -rotate-90">
+                            <circle cx="64" cy="64" r="56" stroke="currentColor" strokeWidth="8" fill="transparent" className="text-forge-800" />
+                            <circle cx="64" cy="64" r="56" stroke="url(#brass)" strokeWidth="8" fill="transparent" strokeDasharray={352} strokeDashoffset={352 - (352 * progress) / 100} className="transition-all duration-300" strokeLinecap="round" />
+                            <defs><linearGradient id="brass" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#fbbf24" /><stop offset="100%" stopColor="#d97706" /></linearGradient></defs>
+                          </svg>
+                          <div className="absolute text-2xl font-mono font-bold text-brass-400">{progress}%</div>
+                        </div>
+                        <p className="mt-3 text-xs text-stone-500 font-medium">Model capacity</p>
+                      </div>
+                    </div>
+
+                    <div className="gradient-border bg-forge-900/60 rounded-2xl p-8 space-y-6 shadow-glow-lg">
+                      <div className="flex items-center justify-between border-b border-forge-800 pb-4">
+                        <div className="flex items-center gap-2 text-brass-400">
+                          <Icon name="message" className="w-5 h-5" />
+                          <h3 className="font-semibold uppercase text-xs tracking-widest">Interactive Inference</h3>
+                        </div>
+                        <span className="bg-brass-500/10 text-brass-400 px-3 py-1.5 rounded-full text-[10px] font-bold border border-brass-500/20">
+                          Target: {params.predictionLength} word{params.predictionLength === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                      <div className="space-y-4">
+                        {previousInputs.length > 0 && (
+                          <div>
+                            <label className="text-xs font-bold text-stone-500 uppercase mb-2 block">Previous Prompt</label>
+                            <div className="bg-forge-950/80 rounded-xl p-4 border border-forge-700">
+                              <p className="font-mono text-sm text-stone-400">{previousInputs[0]}</p>
+                            </div>
+                          </div>
+                        )}
+                        <div>
+                          <label className="text-xs font-bold text-stone-500 uppercase mb-2 block">Your sentence start</label>
+                          <div className="flex gap-3">
+                            <input
+                              type="text"
+                              value={userInput}
+                              onChange={(e) => setUserInput(e.target.value)}
+                              placeholder="e.g. The soul becomes..."
+                              className="flex-1 bg-forge-950 border border-forge-700 rounded-xl px-4 py-3 font-mono text-sm focus:outline-none focus:border-brass-500/50 focus:ring-1 focus:ring-brass-500/30 transition-all"
+                            />
+                            <button
+                              onClick={handleGenerate}
+                              disabled={isTraining || isGenerating}
+                              className="bg-gradient-to-r from-brass-500 to-brass-600 hover:shadow-glow disabled:opacity-50 text-forge-950 px-6 py-3 rounded-xl font-bold text-sm transition-all active:scale-[0.98] flex items-center gap-2"
+                            >
+                              <Icon name="zap" className="w-4 h-4" /> {isGenerating ? 'Generating…' : 'Generate'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="pt-4">
+                          <label className="text-xs font-bold text-stone-500 uppercase mb-2 block">Completion</label>
+                          <div className="bg-forge-950/80 rounded-xl p-6 border border-forge-700 min-h-[120px] relative overflow-hidden">
+                            <div className="absolute top-0 right-0 w-40 h-40 bg-brass-500/5 rounded-full -mr-20 -mt-20 blur-3xl" />
+                            <p className="font-mono text-lg leading-relaxed text-stone-300 relative z-10">
+                              <span className="text-stone-500">{(previousInputs[0] || userInput) + ' '}</span>
+                              {generatedText ? (
+                                <span className="text-brass-400 font-semibold">{generatedText}</span>
+                              ) : (
+                                <span className="animate-soft-pulse text-forge-600">...</span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col h-full gradient-border bg-forge-900/60 rounded-2xl overflow-hidden">
+                    <div className="p-6 border-b border-forge-800 flex justify-between items-center">
+                      <div>
+                        <h3 className="font-semibold">Self-Attention Matrix</h3>
+                        <p className="text-xs text-stone-500">Head {selectedHead} — weights across tokens. Click a head to switch.</p>
+                      </div>
+                      <div className="flex gap-2">
+                        {[1, 2, 3, 4, 5, 6].map((i) => (
+                          <button key={i} onClick={() => setSelectedHead(i)} className={`w-9 h-9 rounded-lg flex items-center justify-center text-[10px] font-bold border transition-all ${i === selectedHead ? 'bg-brass-500 border-brass-400 text-forge-950' : 'bg-forge-800 border-forge-700 text-stone-500 hover:border-forge-600 hover:text-stone-300'}`}>H{i}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex-1 p-8 flex flex-col items-center justify-center overflow-auto">
+                      {(() => {
+                        const fullText = (userInput + ' ' + generatedText).trim();
+                        const labels = fullText ? fullText.split(/\s+/).filter(Boolean).slice(0, 8) : ['the', 'soul', 'becomes', '...'];
+                        const map = attentionMaps[selectedHead] || attentionMaps[1] || [];
+                        const grid = map.length ? map : Array(8).fill(0).map(() => Array(8).fill(0.3));
+                        return (
+                          <div className="flex flex-col items-center gap-2">
+                            <div className="flex items-end gap-1.5">
+                              <div className="w-8 shrink-0" />
+                              {labels.map((l, i) => (
+                                <div key={i} className="w-10 lg:w-14 h-5 flex items-center justify-center text-[9px] font-mono text-stone-500 truncate max-w-[3rem]" title={l}>{l}</div>
+                              ))}
+                            </div>
+                            <div className="flex gap-1.5">
+                              <div className="flex flex-col gap-1.5 justify-center">
+                                {labels.map((l, i) => (
+                                  <div key={i} className="w-8 h-10 lg:h-14 flex items-center justify-end pr-1 text-[9px] font-mono text-stone-500 truncate max-w-[2rem]" title={l}>{l}</div>
+                                ))}
+                              </div>
+                              <div className="grid grid-cols-8 gap-1.5 bg-forge-800 p-4 rounded-2xl border border-forge-700">
+                                {grid.flat().map((val, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="w-10 h-10 lg:w-14 lg:h-14 rounded-lg transition-all duration-300 flex items-center justify-center overflow-hidden group"
+                                    style={{ backgroundColor: `rgba(251, 191, 36, ${val})`, opacity: val > 0.05 ? 1 : 0.15 }}
+                                  >
+                                    <span className="text-[8px] opacity-0 group-hover:opacity-100 font-mono text-forge-950">{val.toFixed(2)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      <div className="mt-8 flex gap-8 items-center">
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full bg-forge-800 border border-forge-700" />
+                          <span className="text-[10px] text-stone-500 uppercase font-bold tracking-widest">No attention</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-3 h-3 rounded-full bg-brass-500" />
+                          <span className="text-[10px] text-stone-500 uppercase font-bold tracking-widest">Max attention</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Logs */}
+              <aside className="w-80 border-l border-forge-800 bg-forge-900/50 p-6 flex flex-col">
+                <div className="flex items-center gap-2 mb-4">
+                  <Icon name="terminal" className="w-4 h-4 text-brass-400" />
+                  <h3 className="text-xs font-bold uppercase text-stone-500 tracking-widest">Inference Logs</h3>
+                </div>
+                <div className="flex-1 bg-forge-950/80 rounded-xl p-4 font-mono text-[10px] leading-relaxed overflow-y-auto custom-scrollbar space-y-2 border border-forge-800">
+                  {logs.map((log, i) => (
+                    <div key={i} className={log.includes('Inference') ? 'text-brass-400' : 'text-stone-500'}>{log}</div>
+                  ))}
+                  {isTraining && (
+                    <div className="text-amber-400 flex items-center gap-2 mt-2">
+                      <Icon name="chevron" className="w-3 h-3 animate-pulse" /> Running AdamW...
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </main>
+
+            {showTrainFirstDialog && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-forge-950/80 backdrop-blur-sm">
+                <div className="gradient-border bg-forge-900 rounded-2xl p-8 max-w-md mx-4 shadow-glow-lg border border-forge-700">
+                  <div className="flex items-center gap-3 mb-6">
+                    <div className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40">
+                      <Icon name="activity" className="w-6 h-6 text-amber-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-white">Train first</h3>
+                      <p className="text-sm text-stone-500">Model must be trained before generation</p>
+                    </div>
+                  </div>
+                  <p className="text-stone-300 text-sm mb-6">
+                    Click <strong className="text-brass-400">Start Training</strong> in the header and wait until training completes (100%). Then you can generate tokens.
+                  </p>
+                  <button
+                    onClick={() => setShowTrainFirstDialog(false)}
+                    className="w-full py-3 px-4 bg-gradient-to-r from-brass-500 to-brass-600 text-forge-950 font-bold rounded-xl hover:shadow-glow transition-all active:scale-[0.98]"
+                  >
+                    Got it
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      try {
+        const rootEl = document.getElementById('root');
+        if (!rootEl) throw new Error('Root element not found');
+        if (typeof ReactDOM.createRoot !== 'function') throw new Error('ReactDOM.createRoot not available. Check that React 18 scripts loaded.');
+        const root = ReactDOM.createRoot(rootEl);
+        root.render(<App />);
+      } catch (e) {
+        var el = document.getElementById('root');
+        if (el) el.innerHTML = '<div style="padding:2rem;color:#ef4444;font-family:system-ui;white-space:pre-wrap;">Marcus failed: ' + (e && e.message ? e.message : String(e)) + '</div>';
+        console.error(e);
+      }
+    })();
+  </script>
+</body>
+
+</html>
